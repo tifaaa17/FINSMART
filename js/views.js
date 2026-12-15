@@ -175,8 +175,38 @@
     </div>`
   }
 
+  function formatAiText(text) {
+    const inline = (value) => esc(value).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    const out = []
+    let list = null
+    const flush = () => {
+      if (!list) return
+      out.push(list.type === 'ol' ? `<ol class="ai-steps">${list.items.join('')}</ol>` : `<ul class="ai-bullets">${list.items.join('')}</ul>`)
+      list = null
+    }
+    String(text ?? '').split(/\r?\n/).forEach((raw) => {
+      const line = raw.trim()
+      if (!line) { flush(); return }
+      const step = line.match(/^(\d+)[.)]\s+(.*)$/)
+      const bullet = line.match(/^[-*\u2022]\s+(.*)$/)
+      if (step) {
+        if (!list || list.type !== 'ol') { flush(); list = { type: 'ol', items: [] } }
+        list.items.push(`<li><span class="ai-step-no">${esc(step[1])}</span><div class="ai-step-body">${inline(step[2])}</div></li>`)
+      } else if (bullet) {
+        if (!list || list.type !== 'ul') { flush(); list = { type: 'ul', items: [] } }
+        list.items.push(`<li>${inline(bullet[1])}</li>`)
+      } else {
+        flush()
+        const tip = /^(\u{1F4A1}|tips?\s*:)/iu.test(line)
+        out.push(`<div class="${tip ? 'ai-tip' : 'ai-para'}">${inline(line)}</div>`)
+      }
+    })
+    flush()
+    return out.join('')
+  }
+
   function assistantPage() {
-    const messages = state.messages.map((message) => `<div class="chat-message ${message.role === 'user' ? 'user-message' : 'assistant-message'}">${message.role === 'assistant' ? `<span class="message-avatar">${icon('bot', 15)}</span>` : ''}<p>${esc(message.text)}</p>${message.role === 'user' ? '<span class="user-avatar">A</span>' : ''}</div>`).join('')
+    const messages = state.messages.map((message) => `<div class="chat-message ${message.role === 'user' ? 'user-message' : 'assistant-message'}">${message.role === 'assistant' ? `<span class="message-avatar">${icon('bot', 15)}</span>` : ''}${message.role === 'assistant' ? `<div class=\"ai-bubble\">${formatAiText(message.text)}</div>` : `<p>${esc(message.text)}</p>`}${message.role === 'user' ? '<span class="user-avatar">A</span>' : ''}</div>`).join('')
     const auth = state.auth
     const consent = `<label class="ai-consent"><input type="checkbox" data-action="ai-consent" ${auth.consent ? 'checked' : ''} ${state.assistantBusy ? 'disabled' : ''}><span><strong>Saya setuju memakai asisten Gemini.</strong> Pertanyaan, hingga 8 pesan percakapan terakhir, dan ringkasan bulan ini (total, maksimal 8 kategori pengeluaran serta maksimal 8 alokasi anggaran, masing-masing beserta nominal; dan nama serta angka maksimal 8 target tabungan) dikirim ke Supabase Edge Function dan Google Gemini untuk menyusun jawaban. Catatan transaksi pribadi tidak dikirim. <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">Baca ketentuan Gemini</a>.</span></label>`
     const chatDisabled = auth.session ? !auth.consent || state.assistantBusy : state.assistantBusy
